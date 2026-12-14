@@ -44,7 +44,7 @@ export function Login() {
   );
 }
 
-export default function Dashboard({ replies, settings, questions }) {
+export default function Dashboard({ replies, settings, questions, photos = [] }) {
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -214,6 +214,53 @@ export default function Dashboard({ replies, settings, questions }) {
           ))}
         </section>
       </div>
+      <Photos photos={photos} />
     </main>
+  );
+}
+
+/** Guest photos from the table QR code, grouped by the name each guest typed. */
+function Photos({ photos }) {
+  const [list, setList] = useState(photos);
+  const [who, setWho] = useState('');
+  const groups = new Map();
+  for (const p of list) groups.set(p.name, [...(groups.get(p.name) ?? []), p]);
+  const shown = who ? [[who, groups.get(who) ?? []]] : [...groups];
+
+  async function remove(p) {
+    if (!confirm(`Delete this photo from ${p.name}?`)) return;
+    await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'removePhoto', id: p.id }) });
+    setList((l) => l.filter((x) => x.id !== p.id));
+  }
+
+  return (
+    <section className="photos">
+      <h2>Guest photos · {list.length}</h2>
+      {list.length === 0 && <p className="empty">No photos yet. Guests add them by scanning the QR code on the tables.</p>}
+      {groups.size > 1 && (
+        <div className="who">
+          <button type="button" aria-pressed={!who} onClick={() => setWho('')}>Everyone</button>
+          {[...groups].map(([name, ps]) => (
+            <button type="button" key={name} aria-pressed={who === name} onClick={() => setWho(name)} dir="auto">{name} · {ps.length}</button>
+          ))}
+        </div>
+      )}
+      {shown.map(([name, ps]) => (
+        <div key={name} className="pgroup">
+          <h3 dir="auto">{name} <span>{ps.length} {ps.length === 1 ? 'photo' : 'photos'}</span></h3>
+          <div className="pgrid">
+            {ps.map((p) => (
+              <figure key={p.id}>
+                <a href={p.url} target="_blank" rel="noopener noreferrer"><img src={p.url} alt={`Photo from ${p.name}`} loading="lazy" decoding="async" /></a>
+                <figcaption>
+                  <a href={`${p.url}&download=${encodeURIComponent(`${p.name}-${p.id}.jpg`)}`}>Download</a>
+                  <button type="button" onClick={() => remove(p)}>Delete</button>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }

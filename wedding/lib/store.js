@@ -194,3 +194,46 @@ export function deadlinePassed(settings) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(settings.deadline)) return false;
   return Date.now() > Date.parse(`${settings.deadline}T23:59:59+02:00`);
 }
+
+/* guest photos from the table QR: private bucket, shown only in the dashboard */
+const PHOTOS = 'photos';
+export const MAX_PHOTOS = 4000;
+
+export async function countPhotos() {
+  const { count, error } = await db().from('photos').select('id', { count: 'exact', head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** One-time upload permissions, so photos go straight from the phone to storage. */
+export async function signPhotoUploads(name, count) {
+  const day = new Date().toISOString().slice(0, 10);
+  const uploads = [];
+  for (let i = 0; i < count; i += 1) {
+    const path = `${day}/${Date.now()}-${randomBytes(6).toString('hex')}.jpg`;
+    const data = must(await db().storage.from(PHOTOS).createSignedUploadUrl(path));
+    uploads.push({ path, token: data.token });
+  }
+  must(await db().from('photos').insert(uploads.map((u) => ({ name, path: u.path }))));
+  return uploads;
+}
+
+/** Newest first, with links that work for six hours. Uploads that never finished are left out. */
+export async function listPhotos() {
+  const rows = must(await db().from('photos').select('*').order('created_at', { ascending: false }).limit(MAX_PHOTOS));
+  const signed = [];
+  for (let i = 0; i < rows.length; i += 500) {
+    const part = rows.slice(i, i + 500);
+    signed.push(...must(await db().storage.from(PHOTOS).createSignedUrls(part.map((r) => r.path), 60 * 60 * 6)));
+  }
+  return rows
+    .map((r, i) => ({ id: r.id, name: r.name, at: r.created_at, url: signed[i]?.error ? null : signed[i]?.signedUrl }))
+    .filter((p) => p.url);
+}
+
+export async function removePhoto(id) {
+  const row = must(await db().from('photos').select('path').eq('id', id).maybeSingle());
+  if (!row) return;
+  await db().storage.from(PHOTOS).remove([row.path]);
+  must(await db().from('photos').delete().eq('id', id));
+}

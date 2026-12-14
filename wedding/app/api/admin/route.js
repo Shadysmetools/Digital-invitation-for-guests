@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { COOKIE, isAdmin, passwordMatches, sessionValue } from '@/lib/auth';
 import { normalizePhone } from '@/lib/phone';
-import { clientIp, rateLimited, removeQuestion, removeReply, saveSettings } from '@/lib/store';
+import { clientIp, rateLimited, removePhoto, removeQuestion, removeReply, saveSettings } from '@/lib/store';
 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -47,6 +47,7 @@ export async function POST(request) {
   if (body?.action === 'settings') await saveSettings(cleanSettings(body.settings ?? {}));
   else if (body?.action === 'removeReply') await removeReply(String(body.id));
   else if (body?.action === 'removeQuestion') await removeQuestion(String(body.id));
+  else if (body?.action === 'removePhoto' && Number.isInteger(body.id)) await removePhoto(body.id);
   else return NextResponse.json({ error: 'invalid' }, { status: 400 });
   return NextResponse.json({ ok: true });
 }
